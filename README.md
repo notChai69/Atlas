@@ -1,6 +1,6 @@
 # Atlas
 
-Общая карта для Minecraft. Atlas синхронизирует разведанные чанки Xaero World Map и дальние секции Voxy.
+Atlas синхронизирует разведанные чанки Xaero World Map и дальние секции Voxy. Мод работает только на сервере `bolt.shoker.su`.
 
 [Скачать JAR](https://github.com/notChai69/Atlas/releases) · [Telegram](https://t.me/vibechai_bot?start=atlas)
 
