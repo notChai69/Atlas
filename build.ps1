@@ -83,7 +83,6 @@ if ($Public) {
     New-Item -ItemType Directory -Force -Path $output | Out-Null
 }
 $artifact = Join-Path $output "atlas-$($mod.version).jar"
-$invite = if (!$Public -and (Test-Path -LiteralPath "$PSScriptRoot/.invite")) { @('-C', $PSScriptRoot, '.invite') }
-& "$Jdk/bin/jar.exe" --create --file $artifact -C $classes . -C "$PSScriptRoot/src/main/resources" . @invite
+& "$Jdk/bin/jar.exe" --create --file $artifact -C $classes . -C "$PSScriptRoot/src/main/resources" .
 if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
 Get-Item -LiteralPath $artifact

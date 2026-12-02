@@ -340,15 +340,17 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404)
             return None
         authorization = self.headers.get("Authorization", "").encode("utf-8")
-        reader = hmac.compare_digest(authorization, self.server.authorization)
-        shared = reader
+        public = not authorization
+        shared = hmac.compare_digest(authorization, self.server.authorization)
+        reader = public or shared
         principal = None
         pending = False
         session = self.headers.get("X-Atlas-Session", "")
-        if (reader and session) or (not reader and re.fullmatch(rb"Bearer [a-f0-9]{64}", authorization)):
+        account_session = self.command == "POST" and reader and bool(session)
+        if account_session or (not reader and re.fullmatch(rb"Bearer [a-f0-9]{64}", authorization)):
             try:
                 policy = self.server.writer_policy()
-                if shared:
+                if account_session:
                     profile = self.server.game_auth.profile(session)
                     account, state = self.server.members.lookup(profile, policy["profiles"]) if profile else (None, None)
                     pending = not policy["paused"] and state == "pending"
@@ -373,7 +375,7 @@ class Handler(BaseHTTPRequestHandler):
         if kind not in ("xaero", "voxy"):
             self.reply(400)
             return None
-        return match[2], url.query, self.server.lod_storage if kind == "voxy" else self.server.storage, principal, shared, pending
+        return match[2], url.query, self.server.lod_storage if kind == "voxy" else self.server.storage, principal, public or shared, pending
 
     def manage_access(self, query):
         secret = self.server.admin_token

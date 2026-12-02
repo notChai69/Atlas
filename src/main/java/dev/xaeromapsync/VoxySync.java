@@ -208,8 +208,8 @@ public final class VoxySync {
         return AtlasClient.hash((world + "\n" + bucket.x() + "\n" + bucket.z()).getBytes(StandardCharsets.UTF_8));
     }
 
-    static void install(String token, Function<Minecraft, String> legacyWorldSource) {
-        relay = new Relay(token, "voxy");
+    static void install(Function<Minecraft, String> legacyWorldSource) {
+        relay = new Relay("voxy");
         legacyWorld = legacyWorldSource;
         ClientTickEvents.END_CLIENT_TICK.register(VoxySync::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> flushObservations(lastSession, true));

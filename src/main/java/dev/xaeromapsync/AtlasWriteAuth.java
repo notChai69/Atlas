@@ -24,11 +24,11 @@ final class AtlasWriteAuth {
     private long nextAttempt;
     private long refreshAfter;
 
-    static String session(HttpClient http, String endpoint, String reader) throws Relay.UploadDenied, InterruptedException {
-        return INSTANCE.obtain(http, endpoint, reader);
+    static String session(HttpClient http, String endpoint) throws Relay.UploadDenied, InterruptedException {
+        return INSTANCE.obtain(http, endpoint);
     }
 
-    private synchronized String obtain(HttpClient http, String endpoint, String reader)
+    private synchronized String obtain(HttpClient http, String endpoint)
             throws Relay.UploadDenied, InterruptedException {
         var client = Minecraft.getInstance();
         if (!AtlasClient.allowedServer(client)) throw new Relay.UploadDenied("Atlas is not connected to its shared world.");
@@ -48,10 +48,10 @@ final class AtlasWriteAuth {
         String header = HexFormat.of().formatHex(proof);
         String auth = endpoint + Relay.HOST + "/" + AUTH_SCOPE + "?profile=" + profile.toString().replace("-", "") + "&auth=";
         try {
-            String challenge = request(http, auth + "challenge", reader, header, user.getName());
+            String challenge = request(http, auth + "challenge", header, user.getName());
             if (!challenge.matches("[a-f0-9]{40}")) throw new IOException("Invalid Atlas challenge");
             client.services().sessionService().joinServer(profile, user.getAccessToken(), challenge);
-            session = request(http, auth + challenge, reader, header, user.getName());
+            session = request(http, auth + challenge, header, user.getName());
             if (!session.matches("[A-Za-z0-9_-]{75}")) {
                 session = null;
                 throw new IOException("Invalid Atlas session");
@@ -67,10 +67,9 @@ final class AtlasWriteAuth {
         }
     }
 
-    private static String request(HttpClient http, String uri, String reader, String proof, String player)
+    private static String request(HttpClient http, String uri, String proof, String player)
             throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(URI.create(uri)).timeout(Duration.ofSeconds(10))
-                .header("Authorization", "Bearer " + reader)
                 .header("X-Atlas-Proof", proof)
                 .header("X-Atlas-Player", player)
                 .GET().build();

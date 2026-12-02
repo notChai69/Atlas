@@ -1,8 +1,5 @@
 package dev.xaeromapsync;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -15,11 +12,9 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import org.slf4j.LoggerFactory;
 
 public final class AtlasClient implements ClientModInitializer {
     static final Path CONFIG = FabricLoader.getInstance().getConfigDir().resolve("xaeromapsync");
-    static boolean manualInvite;
     private static boolean openSettings;
 
     @Override public void onInitializeClient() {
@@ -40,24 +35,10 @@ public final class AtlasClient implements ClientModInitializer {
             openSettings = false;
             client.gui.setScreen(new AtlasSettingsScreen(client.gui.screen()));
         });
-        if (!AtlasIntegrations.WORLD_MAP && !AtlasIntegrations.VOXY) return;
-        var log = LoggerFactory.getLogger("Atlas");
-        try (var invite = AtlasClient.class.getResourceAsStream("/.invite")) {
-            Path override = CONFIG.resolve("invite.txt");
-            String token = Files.isRegularFile(override) ? Files.readString(override).trim() : "";
-            manualInvite = token.matches("[a-f0-9]{64}");
-            if (!manualInvite) token = invite == null ? "" : new String(invite.readAllBytes(), StandardCharsets.UTF_8).trim();
-            if (!token.matches("[a-f0-9]{64}")) {
-                log.warn("Map sharing is disabled until an invite is configured.");
-                return;
-            }
-            if (AtlasIntegrations.WORLD_MAP) MapSync.install(token);
-            if (AtlasIntegrations.VOXY) {
-                if (AtlasIntegrations.WORLD_MAP) VoxySync.install(token, MapSync::legacyVoxyWorld);
-                else VoxySync.install(token, client -> null);
-            }
-        } catch (IOException ex) {
-            log.warn("Could not read the map sharing invite.", ex);
+        if (AtlasIntegrations.WORLD_MAP) MapSync.install();
+        if (AtlasIntegrations.VOXY) {
+            if (AtlasIntegrations.WORLD_MAP) VoxySync.install(MapSync::legacyVoxyWorld);
+            else VoxySync.install(client -> null);
         }
     }
 

@@ -121,17 +121,11 @@ final class Relay {
         }
     }
 
-    private final String token;
     private final String kind;
     private final String installation = UUID.randomUUID().toString();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
-    Relay(String token) {
-        this(token, "xaero");
-    }
-
-    Relay(String token, String kind) {
-        this.token = token;
+    Relay(String kind) {
         this.kind = kind;
     }
 
@@ -157,7 +151,7 @@ final class Relay {
 
     String author(String scope, Chunk chunk) throws IOException, InterruptedException {
         var uri = URI.create(ENDPOINT + HOST + "/" + scope + "?author=" + chunk.x() + "," + chunk.z());
-        var response = send(http, authenticatedRequest(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+        var response = send(http, requestBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body()) {
             if (response.statusCode() == 204) return null;
             if (response.statusCode() != 200) throw new IOException("Map author returned HTTP " + response.statusCode());
@@ -268,7 +262,7 @@ final class Relay {
     }
 
     private void upload(String scope, Batch batch, String world, Chunk bucket) throws IOException, InterruptedException {
-        String session = AtlasClient.manualInvite ? null : AtlasWriteAuth.session(http, ENDPOINT, token);
+        String session = AtlasWriteAuth.session(http, ENDPOINT);
         var body = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(new GZIPOutputStream(body))) {
             out.writeShort(batch.outgoing().size());
@@ -283,8 +277,8 @@ final class Relay {
             }
         }
         var request = request(URI.create(ENDPOINT + HOST + "/" + scope))
-                .header("Content-Type", "application/octet-stream").header("X-Map-Batch", batch.id());
-        if (session != null) request.header("X-Atlas-Session", session);
+                .header("Content-Type", "application/octet-stream").header("X-Map-Batch", batch.id())
+                .header("X-Atlas-Session", session);
         if (world != null) {
             request.header("X-Map-World", world).header("X-Map-Bucket", bucket.x() + "," + bucket.z());
         } else if (batch.author() != null && batch.author().matches("[A-Za-z0-9_]{1,16}")) {
@@ -292,9 +286,9 @@ final class Relay {
         }
         request.POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()));
         var response = send(http, request.build(), HttpResponse.BodyHandlers.discarding());
-        if (response.statusCode() == 403 && session != null) {
+        if (response.statusCode() == 403) {
             AtlasWriteAuth.invalidate(session);
-            String renewed = AtlasWriteAuth.session(http, ENDPOINT, token);
+            String renewed = AtlasWriteAuth.session(http, ENDPOINT);
             response = send(http, request.setHeader("X-Atlas-Session", renewed).build(), HttpResponse.BodyHandlers.discarding());
             if (response.statusCode() == 403) AtlasWriteAuth.invalidate(renewed);
         }
@@ -332,12 +326,11 @@ final class Relay {
         if (!(kind.equals("voxy") ? settings.voxy() : settings.xaero())) {
             throw new IOException("Atlas synchronization paused");
         }
-        return authenticatedRequest(uri);
+        return requestBuilder(uri);
     }
 
-    private HttpRequest.Builder authenticatedRequest(URI uri) {
+    private HttpRequest.Builder requestBuilder(URI uri) {
         return HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(12))
-                .header("Authorization", "Bearer " + token)
                 .header("X-Map-Client", installation)
                 .header("X-Map-Kind", kind)
                 .header("Cache-Control", "no-store");

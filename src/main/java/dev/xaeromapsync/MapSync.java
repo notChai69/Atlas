@@ -171,8 +171,8 @@ public final class MapSync {
         }
     }
 
-    static void install(String token) {
-        relay = new Relay(token);
+    static void install() {
+        relay = new Relay("xaero");
         ClientTickEvents.END_CLIENT_TICK.register(MapSync::tick);
     }
 
