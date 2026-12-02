@@ -1,7 +1,8 @@
 param(
     [string]$Modrinth = "$env:APPDATA\ModrinthApp",
     [string]$Profile = "Default",
-    [string]$Jdk = "$env:USERPROFILE\jdks\jdk-25.0.3+9"
+    [string]$Jdk = "$env:USERPROFILE\jdks\jdk-25.0.3+9",
+    [switch]$Public
 )
 
 $ErrorActionPreference = "Stop"
@@ -76,8 +77,13 @@ $sources = Get-ChildItem -LiteralPath "$PSScriptRoot/src/main/java" -Filter '*.j
 if ($LASTEXITCODE -ne 0) { throw "Compilation failed" }
 
 $mod = Get-Content -LiteralPath "$PSScriptRoot/src/main/resources/fabric.mod.json" -Raw | ConvertFrom-Json
-$artifact = Join-Path $build "atlas-$($mod.version).jar"
-$invite = if (Test-Path -LiteralPath "$PSScriptRoot/.invite") { @('-C', $PSScriptRoot, '.invite') }
+$output = $build
+if ($Public) {
+    $output = Join-Path $build "public"
+    New-Item -ItemType Directory -Force -Path $output | Out-Null
+}
+$artifact = Join-Path $output "atlas-$($mod.version).jar"
+$invite = if (!$Public -and (Test-Path -LiteralPath "$PSScriptRoot/.invite")) { @('-C', $PSScriptRoot, '.invite') }
 & "$Jdk/bin/jar.exe" --create --file $artifact -C $classes . -C "$PSScriptRoot/src/main/resources" . @invite
 if ($LASTEXITCODE -ne 0) { throw "Packaging failed" }
 Get-Item -LiteralPath $artifact

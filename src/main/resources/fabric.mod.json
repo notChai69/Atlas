@@ -1,10 +1,15 @@
 {
   "schemaVersion": 1,
   "id": "xaeromapsync",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "name": "Atlas",
   "description": "Share explored maps and distant terrain with friends. Supports Xaero's World Map and Voxy independently.",
   "authors": ["IvanChai"],
+  "contact": {
+    "homepage": "https://github.com/notChai69/Atlas",
+    "sources": "https://github.com/notChai69/Atlas",
+    "issues": "https://github.com/notChai69/Atlas/issues"
+  },
   "icon": "assets/xaeromapsync/atlas.png",
   "environment": "client",
   "entrypoints": {
