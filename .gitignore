@@ -1,4 +1,5 @@
 /build/
+/build.ps1
 /.mixin.out/
 /logs/
 /.invite
