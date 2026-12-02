@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "xaeromapsync",
-  "version": "1.0.14",
+  "version": "1.1.0",
   "name": "Atlas",
-  "description": "Share explored maps and distant terrain with friends. Supports Xaero's World Map and Voxy independently.",
+  "description": "Share explored maps and distant terrain with friends. Supports Xaero's World Map and Voxy independently; JourneyMap players can view the shared map.",
   "authors": ["IvanChai"],
   "contact": {
     "homepage": "https://github.com/notChai69/Atlas",
@@ -16,8 +16,8 @@
     "client": ["dev.xaeromapsync.AtlasClient"],
     "modmenu": ["dev.xaeromapsync.AtlasModMenu"]
   },
-  "mixins": ["xaeromapsync.mixins.json", "xaeromapsync.voxy.mixins.json"],
-  "suggests": {"xaeroworldmap": "1.47.2", "xaerominimap": "26.6.2", "voxy": "0.2.20-beta", "modmenu": "*"},
+  "mixins": ["xaeromapsync.mixins.json", "xaeromapsync.voxy.mixins.json", "xaeromapsync.journeymap.mixins.json"],
+  "suggests": {"xaeroworldmap": "1.47.2", "xaerominimap": "26.6.2", "voxy": "0.2.20-beta", "journeymap": "*", "modmenu": "*"},
   "depends": {
     "minecraft": "26.3",
     "java": ">=25",

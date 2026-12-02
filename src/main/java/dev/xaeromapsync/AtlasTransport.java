@@ -31,7 +31,9 @@ final class AtlasTransport {
 
     static synchronized HttpClient client() throws IOException {
         var settings = AtlasSettings.current();
-        String selection = settings.proxyEnabled() ? settings.proxyAddress().trim() : null;
+        String own = settings.proxyEnabled() ? settings.proxyAddress().trim() : "";
+        // Without a player's own proxy, Atlas traffic goes through the built-in one and never straight out.
+        String selection = own.isEmpty() ? AtlasDefaultProxy.address() : own;
         if (selection == null) {
             releaseProxy();
             return DIRECT;

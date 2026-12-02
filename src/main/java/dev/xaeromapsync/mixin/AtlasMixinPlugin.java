@@ -11,6 +11,7 @@ public final class AtlasMixinPlugin implements IMixinConfigPlugin {
     @Override public boolean shouldApplyMixin(String target, String mixin) {
         if (mixin.endsWith(".MinimapSyncMixin")) return AtlasIntegrations.MINIMAP;
         if (mixin.endsWith(".VoxyEngineAccessor") || mixin.endsWith(".VoxyIngestMixin")) return AtlasIntegrations.VOXY;
+        if (mixin.endsWith(".JourneyRenderContextMixin")) return AtlasIntegrations.JOURNEYMAP;
         return AtlasIntegrations.WORLD_MAP;
     }
 

@@ -38,7 +38,7 @@
   "xaeromapsync.settings.speed_hint": "Upload and download speed. Atlas respects API limits.",
   "xaeromapsync.settings.proxy": "Proxy",
   "xaeromapsync.settings.proxy_address": "Proxy address",
-  "xaeromapsync.settings.proxy_hint": "The address is hidden on screen. Paste host:port, host:port:user:pass, or an HTTP, HTTPS, or SOCKS5 URL.",
+  "xaeromapsync.settings.proxy_hint": "The address is hidden on screen. Paste host:port, host:port:user:pass, or an HTTP, HTTPS, or SOCKS5 URL. When your own proxy is off or empty, Atlas uses its built-in proxy.",
   "xaeromapsync.settings.proxy_invalid": "Check the proxy address and port.",
   "xaeromapsync.settings.minimap_linked": "Shared terrain also appears on Xaero Minimap",
   "xaeromapsync.settings.minimap_absent": "Xaero Minimap integration unavailable",

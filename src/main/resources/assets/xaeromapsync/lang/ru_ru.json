@@ -38,7 +38,7 @@
   "xaeromapsync.settings.speed_hint": "Скорость отправки и скачивания. Atlas учитывает лимиты API.",
   "xaeromapsync.settings.proxy": "Прокси",
   "xaeromapsync.settings.proxy_address": "Адрес прокси",
-  "xaeromapsync.settings.proxy_hint": "Адрес скрыт на экране. Можно вставить host:port, host:port:user:pass или URL HTTP, HTTPS, SOCKS5.",
+  "xaeromapsync.settings.proxy_hint": "Адрес скрыт на экране. Можно вставить host:port, host:port:user:pass или URL HTTP, HTTPS, SOCKS5. Если свой прокси выключен или пуст, Atlas работает через встроенный прокси.",
   "xaeromapsync.settings.proxy_invalid": "Проверь адрес и порт прокси.",
   "xaeromapsync.settings.minimap_linked": "Общая карта также видна в Xaero Minimap",
   "xaeromapsync.settings.minimap_absent": "Интеграция Xaero Minimap недоступна",

@@ -9,3 +9,4 @@ invite.txt
 *.jar
 *.sqlite*
 __pycache__/
+/proxy.local
