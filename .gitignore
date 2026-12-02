@@ -1,0 +1,10 @@
+/build/
+/.mixin.out/
+/logs/
+/.invite
+invite.txt
+.env
+.env.*
+*.jar
+*.sqlite*
+__pycache__/

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "xaeromapsync",
+  "version": "1.0.9",
+  "name": "Atlas",
+  "description": "Share explored maps and distant terrain with friends. Supports Xaero's World Map and Voxy independently.",
+  "authors": ["IvanChai"],
+  "icon": "assets/xaeromapsync/atlas.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.xaeromapsync.AtlasClient"],
+    "modmenu": ["dev.xaeromapsync.AtlasModMenu"]
+  },
+  "mixins": ["xaeromapsync.mixins.json", "xaeromapsync.voxy.mixins.json"],
+  "suggests": {"xaeroworldmap": "1.47.2", "xaerominimap": "26.6.2", "voxy": "0.2.20-beta", "modmenu": "*"},
+  "depends": {
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabricloader": ">=0.20.1",
+    "fabric-lifecycle-events-v1": "*",
+    "fabric-command-api-v2": "*"
+  }
+}

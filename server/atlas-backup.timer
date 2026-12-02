@@ -1,0 +1,10 @@
+[Unit]
+Description=Snapshot Atlas maps twice daily
+
+[Timer]
+OnCalendar=*-*-* 00,12:00:00 UTC
+Persistent=true
+Unit=atlas-backup.service
+
+[Install]
+WantedBy=timers.target

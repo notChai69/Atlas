@@ -1,0 +1,14 @@
+[Unit]
+Description=Create a compressed Atlas map snapshot
+After=xaero-map-sync.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/apps/xaero-map-sync/atlas_admin.py backup
+Nice=12
+IOSchedulingClass=idle
+CPUWeight=20
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes

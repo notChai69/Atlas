@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="32" viewBox="0 0 16 32" shape-rendering="crispEdges">
+  <title>Map transfer overlay toolbar icon, inactive and active</title>
+  <defs>
+    <path id="grid" d="M1 1h14v14H1z M2 2v3h3V2z M6 2v3h4V2z M11 2v3h3V2z M2 6v4h3V6z M6 6v4h4V6z M11 6v4h3V6z M2 11v3h3v-3z M6 11v3h4v-3z M11 11v3h3v-3z" fill-rule="evenodd"/>
+  </defs>
+  <use href="#grid" fill="#fff"/>
+  <use href="#grid" y="16" fill="#6ef5ff"/>
+  <rect x="7" y="23" width="2" height="2" fill="#6ef5ff"/>
+</svg>

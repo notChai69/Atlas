@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "package": "dev.xaeromapsync.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "dev.xaeromapsync.mixin.AtlasMixinPlugin",
+  "client": ["MapWriterMixin", "PixelAccessor", "MinimapSyncMixin", "WorldMapSyncMixin", "MapDropdownAccessor"],
+  "injectors": {"defaultRequire": 1}
+}
