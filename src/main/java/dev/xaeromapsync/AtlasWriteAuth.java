@@ -3,7 +3,6 @@ package dev.xaeromapsync;
 import com.mojang.authlib.exceptions.AuthenticationException;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -24,11 +23,11 @@ final class AtlasWriteAuth {
     private long nextAttempt;
     private long refreshAfter;
 
-    static String session(HttpClient http, String endpoint) throws Relay.UploadDenied, InterruptedException {
-        return INSTANCE.obtain(http, endpoint);
+    static String session(String endpoint) throws Relay.UploadDenied, InterruptedException {
+        return INSTANCE.obtain(endpoint);
     }
 
-    private synchronized String obtain(HttpClient http, String endpoint)
+    private synchronized String obtain(String endpoint)
             throws Relay.UploadDenied, InterruptedException {
         var client = Minecraft.getInstance();
         if (!AtlasClient.allowedServer(client)) throw new Relay.UploadDenied("Atlas is not connected to its shared world.");
@@ -48,10 +47,10 @@ final class AtlasWriteAuth {
         String header = HexFormat.of().formatHex(proof);
         String auth = endpoint + Relay.HOST + "/" + AUTH_SCOPE + "?profile=" + profile.toString().replace("-", "") + "&auth=";
         try {
-            String challenge = request(http, auth + "challenge", header, user.getName());
+            String challenge = request(auth + "challenge", header, user.getName());
             if (!challenge.matches("[a-f0-9]{40}")) throw new IOException("Invalid Atlas challenge");
             client.services().sessionService().joinServer(profile, user.getAccessToken(), challenge);
-            session = request(http, auth + challenge, header, user.getName());
+            session = request(auth + challenge, header, user.getName());
             if (!session.matches("[A-Za-z0-9_-]{75}")) {
                 session = null;
                 throw new IOException("Invalid Atlas session");
@@ -67,13 +66,13 @@ final class AtlasWriteAuth {
         }
     }
 
-    private static String request(HttpClient http, String uri, String proof, String player)
+    private static String request(String uri, String proof, String player)
             throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(URI.create(uri)).timeout(Duration.ofSeconds(10))
                 .header("X-Atlas-Proof", proof)
                 .header("X-Atlas-Player", player)
                 .GET().build();
-        var response = Relay.send(http, request, HttpResponse.BodyHandlers.ofInputStream());
+        var response = Relay.send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body()) {
             if (response.statusCode() == 403) {
                 throw new Relay.UploadDenied("Atlas upload is unavailable for this Minecraft account or uploads are paused.");

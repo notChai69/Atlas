@@ -4,6 +4,7 @@ import java.io.IOException;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -15,6 +16,8 @@ final class AtlasSettingsScreen extends Screen {
     private final Screen parent;
     private final AtlasSettings original;
     private boolean xaero, voxy, saveFailed;
+    private boolean proxyEnabled, proxyInvalid;
+    private String proxyAddress;
     private AtlasSettings.Rate xaeroRate, voxyRate;
     private int top;
 
@@ -26,10 +29,12 @@ final class AtlasSettingsScreen extends Screen {
         voxy = original.voxy();
         xaeroRate = original.xaeroRate();
         voxyRate = original.voxyRate();
+        proxyEnabled = original.proxyEnabled();
+        proxyAddress = original.proxyAddress();
     }
 
     @Override protected void init() {
-        top = Math.max(12, height / 2 - 77);
+        top = Math.max(8, height / 2 - 99);
         int column = Math.min(150, (width - 20) / 2);
         int left = width / 2 - column - 3;
         int right = width / 2 + 3;
@@ -56,10 +61,28 @@ final class AtlasSettingsScreen extends Screen {
         lodRate.active = lod.active && voxy;
         if (!map.active) map.setTooltip(Tooltip.create(Component.translatable(PREFIX + "missing_xaero")));
         if (!lod.active) lod.setTooltip(Tooltip.create(Component.translatable(PREFIX + "missing_voxy")));
+        var address = addRenderableWidget(new EditBox(font, right, top + 128, column, 20,
+                Component.translatable(PREFIX + "proxy_address")));
+        address.setMaxLength(512);
+        address.setValue(proxyAddress);
+        address.setResponder(value -> {
+            proxyAddress = value;
+            address.setSuggestion(value.isEmpty() ? "host:port" : null);
+            proxyInvalid = false;
+        });
+        address.setSuggestion(proxyAddress.isEmpty() ? "host:port" : null);
+        address.setTooltip(Tooltip.create(Component.translatable(PREFIX + "proxy_hint")));
+        address.setEditable(proxyEnabled);
+        addRenderableWidget(CycleButton.onOffBuilder(proxyEnabled).create(left, top + 128, column, 20,
+                Component.translatable(PREFIX + "proxy"), (button, value) -> {
+                    proxyEnabled = value;
+                    proxyInvalid = false;
+                    address.setEditable(value);
+                }));
         addRenderableWidget(Button.builder(Component.translatable(PREFIX + "save"), unused -> save())
-                .bounds(left, top + 129, column, 20).build());
+                .bounds(left, top + 158, column, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), unused -> onClose())
-                .bounds(right, top + 129, column, 20).build());
+                .bounds(right, top + 158, column, 20).build());
     }
 
     private static CycleButton.Builder<AtlasSettings.Rate> rate(AtlasSettings.Rate selected) {
@@ -78,13 +101,22 @@ final class AtlasSettingsScreen extends Screen {
         if (!AtlasIntegrations.VOXY) {
             graphics.centeredText(font, Component.translatable(PREFIX + "missing_voxy"), width / 2, top + 110, 0xffaab9b2);
         }
-        if (saveFailed) {
-            graphics.centeredText(font, Component.translatable(PREFIX + "error"), width / 2, top + 155, 0xffff8c8c);
+        if (saveFailed || proxyInvalid) {
+            graphics.centeredText(font, Component.translatable(PREFIX + (proxyInvalid ? "proxy_invalid" : "error")),
+                    width / 2, top + 182, 0xffff8c8c);
         }
     }
 
     private void save() {
-        var settings = new AtlasSettings(xaero, xaeroRate, voxy, voxyRate);
+        if (proxyEnabled) {
+            try {
+                AtlasProxy.parse(proxyAddress);
+            } catch (IllegalArgumentException ex) {
+                proxyInvalid = true;
+                return;
+            }
+        }
+        var settings = new AtlasSettings(xaero, xaeroRate, voxy, voxyRate, proxyEnabled, proxyAddress.trim());
         try {
             if (!settings.equals(original)) settings.save();
             onClose();

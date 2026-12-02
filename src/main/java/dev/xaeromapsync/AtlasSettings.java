@@ -9,9 +9,9 @@ import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.LoggerFactory;
 
-record AtlasSettings(boolean xaero, Rate xaeroRate, boolean voxy, Rate voxyRate) {
+record AtlasSettings(boolean xaero, Rate xaeroRate, boolean voxy, Rate voxyRate, boolean proxyEnabled, String proxyAddress) {
     private static final Path FILE = AtlasClient.CONFIG.resolve("settings.properties");
-    private static volatile AtlasSettings current = new AtlasSettings(true, Rate.NORMAL, true, Rate.NORMAL);
+    private static volatile AtlasSettings current = new AtlasSettings(true, Rate.NORMAL, true, Rate.NORMAL, false, "");
 
     enum Rate {
         LIGHT(300, 12, 16, 750, "light"),
@@ -46,7 +46,8 @@ record AtlasSettings(boolean xaero, Rate xaeroRate, boolean voxy, Rate voxyRate)
         try (var reader = Files.newBufferedReader(FILE)) {
             values.load(reader);
             current = new AtlasSettings(enabled(values, "xaero"), rate(values, "xaero.frequency"),
-                    enabled(values, "voxy"), rate(values, "voxy.frequency"));
+                    enabled(values, "voxy"), rate(values, "voxy.frequency"),
+                    Boolean.parseBoolean(values.getProperty("proxy.enabled", "")), values.getProperty("proxy.address", ""));
         } catch (IOException | IllegalArgumentException ex) {
             LoggerFactory.getLogger("Atlas").warn("Could not load Atlas settings", ex);
         }
@@ -58,6 +59,8 @@ record AtlasSettings(boolean xaero, Rate xaeroRate, boolean voxy, Rate voxyRate)
         values.setProperty("xaero.frequency", xaeroRate.label);
         values.setProperty("voxy", Boolean.toString(voxy));
         values.setProperty("voxy.frequency", voxyRate.label);
+        values.setProperty("proxy.enabled", Boolean.toString(proxyEnabled));
+        if (!proxyAddress.isBlank()) values.setProperty("proxy.address", proxyAddress);
         Files.createDirectories(FILE.getParent());
         Path temp = Files.createTempFile(FILE.getParent(), "settings-", ".tmp");
         try {

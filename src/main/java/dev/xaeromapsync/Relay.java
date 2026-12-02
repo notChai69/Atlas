@@ -6,7 +6,6 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -27,7 +26,7 @@ final class Relay {
     static final int MAX_PAYLOAD_BYTES = 32768;
     private static final int VOXY_COVERAGE_BYTES = 32 * 16384 / 8;
     static final String HOST = "bolt.shoker.su";
-    private static final String ENDPOINT = "https://mine.chai69.lol/mapsync/v1/";
+    private static final String ENDPOINT = AtlasTransport.ENDPOINT;
     // Both integrations use these lanes. Leave headroom under the 20 GET/s and
     // 35 POST/s edge limits and the 1800 POST/min account limit.
     private static final RequestPacer READS = new RequestPacer(16);
@@ -60,11 +59,11 @@ final class Relay {
         }
     }
 
-    static <T> HttpResponse<T> send(HttpClient client, HttpRequest request, HttpResponse.BodyHandler<T> body)
+    static <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> body)
             throws IOException, InterruptedException {
         RequestPacer lane = request.method().equals("POST") ? WRITES : READS;
         lane.acquire();
-        var response = client.send(request, body);
+        var response = AtlasTransport.client().send(request, body);
         if (response.statusCode() == 429) lane.backOff(retryAfter(response));
         return response;
     }
@@ -123,7 +122,6 @@ final class Relay {
 
     private final String kind;
     private final String installation = UUID.randomUUID().toString();
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     Relay(String kind) {
         this.kind = kind;
@@ -139,7 +137,7 @@ final class Relay {
 
     ScanStats scanStats(String scope) throws IOException, InterruptedException {
         var uri = URI.create(ENDPOINT + HOST + "/" + scope + "?stats=1");
-        var response = send(http, request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+        var response = send(request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body(); var in = new DataInputStream(body)) {
             if (response.statusCode() != 200) throw new IOException("Map stats returned HTTP " + response.statusCode());
             long count = in.readLong();
@@ -151,7 +149,7 @@ final class Relay {
 
     String author(String scope, Chunk chunk) throws IOException, InterruptedException {
         var uri = URI.create(ENDPOINT + HOST + "/" + scope + "?author=" + chunk.x() + "," + chunk.z());
-        var response = send(http, requestBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+        var response = send(requestBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body()) {
             if (response.statusCode() == 204) return null;
             if (response.statusCode() != 200) throw new IOException("Map author returned HTTP " + response.statusCode());
@@ -173,7 +171,7 @@ final class Relay {
 
     BitSet coverage(String scope, Chunk region) throws IOException, InterruptedException {
         var uri = URI.create(ENDPOINT + HOST + "/" + scope + "?region=" + region.x() + "," + region.z());
-        var response = send(http, request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+        var response = send(request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body()) {
             if (response.statusCode() != 200) throw new IOException("Map coverage returned HTTP " + response.statusCode());
             byte[] data = body.readNBytes(129);
@@ -188,7 +186,7 @@ final class Relay {
 
     BitSet voxyCoverage(String scope) throws IOException, InterruptedException {
         var uri = URI.create(ENDPOINT + HOST + "/" + scope + "?lod_coverage=1");
-        var response = send(http, request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+        var response = send(request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body()) {
             if (response.statusCode() != 200) throw new IOException("Voxy coverage returned HTTP " + response.statusCode());
             try (var gzip = new GZIPInputStream(body)) {
@@ -201,7 +199,7 @@ final class Relay {
 
     VoxyInventory voxyInventory(String scope) throws IOException, InterruptedException {
         var uri = URI.create(ENDPOINT + HOST + "/" + scope + "?lod_inventory=2");
-        var response = send(http, request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+        var response = send(request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body()) {
             if (response.statusCode() != 200) throw new IOException("Voxy inventory returned HTTP " + response.statusCode());
             try (var in = new DataInputStream(new GZIPInputStream(body))) {
@@ -227,7 +225,7 @@ final class Relay {
 
     private List<Update> read(String scope, String query, long cursor, int limit) throws IOException, InterruptedException {
         var request = request(URI.create(ENDPOINT + HOST + "/" + scope + query)).GET().build();
-        var response = send(http, request, HttpResponse.BodyHandlers.ofInputStream());
+        var response = send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body()) {
             if (response.statusCode() != 200) throw new IOException("Map feed returned HTTP " + response.statusCode());
             try (var in = new DataInputStream(new GZIPInputStream(body))) {
@@ -262,7 +260,7 @@ final class Relay {
     }
 
     private void upload(String scope, Batch batch, String world, Chunk bucket) throws IOException, InterruptedException {
-        String session = AtlasWriteAuth.session(http, ENDPOINT);
+        String session = AtlasWriteAuth.session(ENDPOINT);
         var body = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(new GZIPOutputStream(body))) {
             out.writeShort(batch.outgoing().size());
@@ -285,11 +283,11 @@ final class Relay {
             request.header("X-Map-Author", batch.author());
         }
         request.POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()));
-        var response = send(http, request.build(), HttpResponse.BodyHandlers.discarding());
+        var response = send(request.build(), HttpResponse.BodyHandlers.discarding());
         if (response.statusCode() == 403) {
             AtlasWriteAuth.invalidate(session);
-            String renewed = AtlasWriteAuth.session(http, ENDPOINT);
-            response = send(http, request.setHeader("X-Atlas-Session", renewed).build(), HttpResponse.BodyHandlers.discarding());
+            String renewed = AtlasWriteAuth.session(ENDPOINT);
+            response = send(request.setHeader("X-Atlas-Session", renewed).build(), HttpResponse.BodyHandlers.discarding());
             if (response.statusCode() == 403) AtlasWriteAuth.invalidate(renewed);
         }
         if (response.statusCode() == 403 || response.statusCode() == 425 || response.statusCode() == 429) {
@@ -309,7 +307,7 @@ final class Relay {
 
     private List<Chunk> voxyCatalog(String world, String query, int limit) throws IOException, InterruptedException {
         var uri = URI.create(ENDPOINT + HOST + "/" + world + query);
-        var response = send(http, request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+        var response = send(request(uri).GET().build(), HttpResponse.BodyHandlers.ofInputStream());
         try (var body = response.body(); var in = new DataInputStream(body)) {
             if (response.statusCode() != 200) throw new IOException("Voxy catalog returned HTTP " + response.statusCode());
             int count = in.readUnsignedShort();
