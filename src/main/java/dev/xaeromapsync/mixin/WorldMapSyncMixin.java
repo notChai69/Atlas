@@ -8,12 +8,12 @@ import dev.xaeromapsync.DiagnosticsButton;
 import dev.xaeromapsync.MapDiagnostics;
 import dev.xaeromapsync.MapSync;
 import dev.xaeromapsync.SyncAnimation;
+import dev.xaeromapsync.SyncButton;
 import dev.xaeromapsync.SyncProgress;
 import java.util.ArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
@@ -24,7 +24,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import xaero.lib.client.gui.widget.Tooltip;
 import xaero.map.MapProcessor;
 import xaero.map.gui.GuiMap;
 import xaero.map.gui.GuiTexturedButton;
@@ -46,8 +45,6 @@ abstract class WorldMapSyncMixin {
     @Unique private long xaeroSync$recheckDiagnostics;
     @Unique private AuthorOption xaeroSync$author;
     @Unique private SyncAnimation.WorldFrame xaeroSync$worldFrame;
-    @Unique private static final Identifier XAERO_SYNC_ICON =
-            Identifier.fromNamespaceAndPath("xaeromapsync", "textures/gui/fill-missing.png");
 
     @Inject(method = "init", at = @At("TAIL"))
     private void addMapSync(CallbackInfo ci) {
@@ -58,12 +55,7 @@ abstract class WorldMapSyncMixin {
         if (settingsButton == null) return;
         int x = settingsButton.getX() + (settingsButton.getWidth() - 20) / 2;
         int y = settingsButton.getY() + settingsButton.getHeight() + 2;
-        Tooltip idle = new Tooltip("xaeromapsync.tooltip");
-        Tooltip both = new Tooltip("xaeromapsync.fill.tooltip");
-        Tooltip scanning = new Tooltip("xaeromapsync.scanning");
-        xaeroSync$button = screen.addButton(new GuiTexturedButton(x, y, 20, 20, 0, 0, 16, 16,
-                XAERO_SYNC_ICON, unused -> AtlasClient.requestFill(),
-                () -> MapSync.isScanning() ? scanning : AtlasClient.canFillVoxy() ? both : idle, 16, 16));
+        xaeroSync$button = screen.addButton(new SyncButton(x, y));
         xaeroSync$diagnosticsButton = screen.addButton(new DiagnosticsButton(x, y + 22));
         updateSyncButton();
     }
@@ -168,7 +160,7 @@ abstract class WorldMapSyncMixin {
     private void updateSyncButton() {
         if (xaeroSync$button == null) return;
         xaeroSync$button.visible = MapSync.isActive() || AtlasClient.canFillVoxy();
-        xaeroSync$button.active = xaeroSync$button.visible && !MapSync.isScanning();
+        xaeroSync$button.active = xaeroSync$button.visible;
         long now = System.nanoTime();
         if (xaeroSync$diagnosticsButton != null && now >= xaeroSync$recheckDiagnostics) {
             xaeroSync$recheckDiagnostics = now + 250_000_000L;

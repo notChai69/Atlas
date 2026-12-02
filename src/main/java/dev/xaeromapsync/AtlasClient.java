@@ -24,11 +24,18 @@ public final class AtlasClient implements ClientModInitializer {
                     openSettings = true;
                     return 1;
                 }));
-            dispatcher.register(ClientCommands.literal("atlas-fill").executes(command -> {
-                boolean started = requestFill();
-                command.getSource().sendFeedback(Component.translatable(started ? "xaeromapsync.fill.started" : "xaeromapsync.fill.unavailable"));
-                return started ? 1 : 0;
-            }));
+            dispatcher.register(ClientCommands.literal("atlas-fill")
+                    .executes(command -> {
+                        boolean started = requestFill();
+                        command.getSource().sendFeedback(Component.translatable(started
+                                ? "xaeromapsync.fill.started" : "xaeromapsync.fill.unavailable"));
+                        return started ? 1 : 0;
+                    })
+                    .then(ClientCommands.literal("cancel").executes(command -> {
+                        if (cancelFill()) return 1;
+                        command.getSource().sendFeedback(Component.translatable("xaeromapsync.fill.not_running"));
+                        return 0;
+                    })));
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (!openSettings) return;
@@ -53,10 +60,26 @@ public final class AtlasClient implements ClientModInitializer {
         return AtlasIntegrations.VOXY && VoxySync.canCatchUp();
     }
 
+    static boolean isFilling() {
+        return (AtlasIntegrations.WORLD_MAP && MapSync.isScanning())
+                || (AtlasIntegrations.VOXY && VoxySync.isCatchUpPending());
+    }
+
     public static boolean requestFill() {
+        if (isFilling()) return true;
         boolean xaero = AtlasIntegrations.WORLD_MAP && MapSync.isActive();
         if (xaero) MapSync.scanMissing();
         boolean voxy = AtlasIntegrations.VOXY && VoxySync.requestCatchUp();
+        return xaero || voxy;
+    }
+
+    static boolean cancelFill() {
+        boolean voxy = AtlasIntegrations.VOXY && VoxySync.cancelCatchUp();
+        boolean xaero = AtlasIntegrations.WORLD_MAP && MapSync.cancelScan();
+        if (voxy && !xaero) {
+            var player = Minecraft.getInstance().player;
+            if (player != null) player.sendSystemMessage(Component.translatable("xaeromapsync.fill.cancelled"));
+        }
         return xaero || voxy;
     }
 

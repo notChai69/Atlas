@@ -8,6 +8,9 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
 import org.slf4j.LoggerFactory;
 
 final class AtlasSettingsScreen extends Screen {
@@ -62,8 +65,13 @@ final class AtlasSettingsScreen extends Screen {
         if (!map.active) map.setTooltip(Tooltip.create(Component.translatable(PREFIX + "missing_xaero")));
         if (!lod.active) lod.setTooltip(Tooltip.create(Component.translatable(PREFIX + "missing_voxy")));
         var address = addRenderableWidget(new EditBox(font, right, top + 128, column, 20,
-                Component.translatable(PREFIX + "proxy_address")));
+                Component.translatable(PREFIX + "proxy_address")) {
+            @Override protected MutableComponent createNarrationMessage() {
+                return Component.translatable(PREFIX + "proxy_address");
+            }
+        });
         address.setMaxLength(512);
+        address.addFormatter((text, offset) -> FormattedCharSequence.forward("•".repeat(text.length()), Style.EMPTY));
         address.setValue(proxyAddress);
         address.setResponder(value -> {
             proxyAddress = value;

@@ -24,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -86,13 +87,13 @@ public final class MapSync {
     }
 
     public enum ScanPhase {
-        CONNECTING, READING, CHECKING, WAITING, DOWNLOADING, APPLYING, DONE, EMPTY, PARTIAL, FAILED
+        CONNECTING, READING, CHECKING, WAITING, DOWNLOADING, APPLYING, DONE, EMPTY, PARTIAL, FAILED, CANCELLED
     }
 
     public record ScanStatus(ScanPhase phase, long checked, long total, int added, long seconds, long remaining) {
         public boolean complete() {
             return phase == ScanPhase.DONE || phase == ScanPhase.EMPTY || phase == ScanPhase.PARTIAL
-                    || phase == ScanPhase.FAILED;
+                    || phase == ScanPhase.FAILED || phase == ScanPhase.CANCELLED;
         }
     }
 
@@ -105,9 +106,10 @@ public final class MapSync {
         final Map<Chunk, Long> checkingWait = new HashMap<>();
         final Map<Chunk, Long> applyingWait = new HashMap<>();
         final long startedAt = System.nanoTime();
-        CompletableFuture<Relay.ScanStats> statsRequest;
+        Future<Relay.ScanStats> statsRequest;
         Relay.ScanStats stats;
-        CompletableFuture<List<Update>> request;
+        Future<List<Update>> request;
+        CompletableFuture<List<Chunk>> historyRefresh;
         ScanPhase phase = ScanPhase.CONNECTING;
         long cursor;
         long checked;
@@ -262,7 +264,7 @@ public final class MapSync {
     }
 
     public static boolean isScanning() {
-        return active != null && active.manual != null;
+        return isActive() && active.manual != null;
     }
 
     public static ScanStatus scanStatus() {
@@ -288,6 +290,25 @@ public final class MapSync {
         if (scope.ready && scope.oldRegions.isEmpty() && scope.delayedHistory.isEmpty() && scope.historyRefresh == null) {
             Path folder = activePosition.folder();
             scope.historyRefresh = CompletableFuture.supplyAsync(() -> findSavedRegions(folder), IO);
+            scope.manual.historyRefresh = scope.historyRefresh;
+        }
+    }
+
+    static boolean cancelScan() {
+        Scope scope = active;
+        if (!isScanning()) return false;
+        Manual scan = scope.manual;
+        cancelRequests(scope, scan);
+        finishScan(scope, scan, ScanPhase.CANCELLED, System.nanoTime());
+        return true;
+    }
+
+    private static void cancelRequests(Scope scope, Manual scan) {
+        if (scan.statsRequest != null) scan.statsRequest.cancel(true);
+        if (scan.request != null) scan.request.cancel(true);
+        if (scan.historyRefresh != null && scope.historyRefresh == scan.historyRefresh) {
+            scan.historyRefresh.cancel(false);
+            scope.historyRefresh = null;
         }
     }
 
@@ -295,6 +316,7 @@ public final class MapSync {
         var settings = AtlasSettings.current();
         if (!settings.xaero() && active != null) {
             flushRegions(active, activePosition.processor(), Long.MAX_VALUE);
+            if (active.manual != null) cancelRequests(active, active.manual);
             active.manual = null;
             active.scanResult = null;
             active.scanResultUntil = 0;
@@ -343,16 +365,15 @@ public final class MapSync {
         if (scan == null) return;
         if (scan.stats == null) {
             if (scan.statsRequest == null) {
-                scan.statsRequest = scanRequest(() -> relay.scanStats(scope.id));
+                scan.statsRequest = NETWORK.submit(() -> relay.scanStats(scope.id));
                 return;
             }
             if (!scan.statsRequest.isDone()) return;
-            try {
-                scan.stats = scan.statsRequest.join();
-            } catch (CompletionException ex) {
+            if (scan.statsRequest.state() != Future.State.SUCCESS) {
                 finishScan(scope, scan, ScanPhase.FAILED, now);
                 return;
             }
+            scan.stats = scan.statsRequest.resultNow();
             scan.statsRequest = null;
             if (scan.stats.count() == 0) {
                 finishScan(scope, scan, ScanPhase.EMPTY, now);
@@ -360,19 +381,18 @@ public final class MapSync {
             }
         }
         if (scan.request != null && scan.request.isDone()) {
-            try {
-                var result = scan.request.join();
-                if (scan.downloading) {
-                    scan.payloads.addAll(result);
-                    scan.selecting = List.of();
-                } else {
-                    scan.manifest.addAll(result);
-                    scan.lastPage = result.size() < Relay.SCAN_LIMIT;
-                    if (!result.isEmpty()) scan.cursor = result.getLast().revision();
-                }
-            } catch (CompletionException ex) {
+            if (scan.request.state() != Future.State.SUCCESS) {
                 finishScan(scope, scan, ScanPhase.FAILED, now);
                 return;
+            }
+            var result = scan.request.resultNow();
+            if (scan.downloading) {
+                scan.payloads.addAll(result);
+                scan.selecting = List.of();
+            } else {
+                scan.manifest.addAll(result);
+                scan.lastPage = result.size() < Relay.SCAN_LIMIT;
+                if (!result.isEmpty()) scan.cursor = result.getLast().revision();
             }
             scan.request = null;
         }
@@ -445,7 +465,7 @@ public final class MapSync {
             batch.clear();
             scan.downloading = true;
             scan.phase = ScanPhase.DOWNLOADING;
-            scan.request = scanRequest(() -> relay.select(scope.id, selection));
+            scan.request = NETWORK.submit(() -> relay.select(scope.id, selection));
         } else if (!scan.manifest.isEmpty() || !scan.payloads.isEmpty() || !scan.missing.isEmpty()) {
             if (waitingOnRegion) scan.phase = ScanPhase.WAITING;
         } else if (scan.lastPage) {
@@ -455,7 +475,7 @@ public final class MapSync {
             long until = scan.stats.latest();
             scan.downloading = false;
             scan.phase = ScanPhase.READING;
-            scan.request = scanRequest(() -> relay.scan(scope.id, cursor, until));
+            scan.request = NETWORK.submit(() -> relay.scan(scope.id, cursor, until));
         }
     }
 
@@ -476,6 +496,7 @@ public final class MapSync {
         String key = switch (phase) {
             case FAILED -> "xaeromapsync.failed";
             case PARTIAL -> "xaeromapsync.partial";
+            case CANCELLED -> "xaeromapsync.cancelled";
             default -> "xaeromapsync.done";
         };
         var player = Minecraft.getInstance().player;

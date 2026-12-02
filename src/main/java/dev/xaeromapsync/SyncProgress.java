@@ -20,7 +20,7 @@ public final class SyncProgress {
         var font = Minecraft.getInstance().font;
         int accent = switch (status.phase()) {
             case FAILED -> 0xfff2837d;
-            case PARTIAL, WAITING -> 0xfff0bf74;
+            case PARTIAL, WAITING, CANCELLED -> 0xfff0bf74;
             default -> 0xff68efda;
         };
         String titleKey = status.phase() == ScanPhase.DONE && status.added() == 0 ? "current"

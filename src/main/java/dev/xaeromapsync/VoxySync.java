@@ -23,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import me.cortex.voxy.client.config.VoxyConfig;
 import me.cortex.voxy.common.voxelization.VoxelizedSection;
@@ -46,9 +47,12 @@ public final class VoxySync {
     private static final long ARCHIVE_BUDGET = TimeUnit.MILLISECONDS.toNanos(6);
     private static final long VERIFY_BUDGET = TimeUnit.MILLISECONDS.toNanos(18);
     private static final int REMEMBERED = 32_768;
+    private static final int COVERAGE_CONCURRENCY = 3;
     private static final Object[] LOCKS = new Object[256];
     private static final ExecutorService UPLOAD_IO = Executors.newSingleThreadExecutor(
             Thread.ofVirtual().name("Atlas Voxy upload").factory());
+    private static final ExecutorService COVERAGE_IO = Executors.newFixedThreadPool(COVERAGE_CONCURRENCY,
+            Thread.ofVirtual().name("Atlas Voxy inventory ", 0).factory());
     // The Voxy worker owns these cursors. Native engine instances can change on reconnect.
     private static final LinkedHashMap<String, Directory> DIRECTORIES = new LinkedHashMap<>(8, .75f, true);
     private static final ThreadLocal<Boolean> IMPORTING = ThreadLocal.withInitial(() -> false);
@@ -79,7 +83,19 @@ public final class VoxySync {
     record Send(Bucket bucket, String scope, Relay.Batch batch, List<Section> sections, List<String> hashes) {}
     record Sending(Send batch, CompletableFuture<Void> request) {}
     record Coverage(Relay.VoxyInventory inventory, long expires) {}
-    record CoverageRequest(Bucket bucket, CompletableFuture<Relay.VoxyInventory> request) {}
+
+    static final class ArchiveRange {
+        final Bucket bucket;
+        final int end;
+        int index;
+        int child;
+
+        ArchiveRange(Bucket bucket, int start, int end) {
+            this.bucket = bucket;
+            this.index = start;
+            this.end = end;
+        }
+    }
 
     static final class Feed {
         final String scope;
@@ -147,8 +163,8 @@ public final class VoxySync {
         final LinkedHashMap<Section, String> known = new LinkedHashMap<>(256, 0.75f, true);
         final java.util.Set<Section> remoteOwned = ConcurrentHashMap.newKeySet();
         final LongArrayList archiveKeys = new LongArrayList();
-        int archiveIndex;
-        int archiveChild;
+        final ArrayDeque<ArchiveRange> archiveRanges = new ArrayDeque<>();
+        int archiveChecked;
         final ArrayDeque<Sample> archivedReady = new ArrayDeque<>();
         final ArrayDeque<Sample> preparing = new ArrayDeque<>();
         final ArrayDeque<Send> sends = new ArrayDeque<>();
@@ -166,9 +182,9 @@ public final class VoxySync {
         boolean listedArchives;
         boolean archiveComplete;
         volatile boolean archiveNeedsRescan;
-        volatile boolean catchUpRequested;
+        final AtomicBoolean catchUpRequested = new AtomicBoolean();
         volatile VoxyObservations observations;
-        CoverageRequest coverageRequest;
+        final LinkedHashMap<Bucket, CompletableFuture<Relay.VoxyInventory>> coverageRequests = new LinkedHashMap<>();
         long archiveAfter;
         long recheckAt;
         long uploadAfter;
@@ -262,8 +278,18 @@ public final class VoxySync {
     static boolean requestCatchUp() {
         Session session = active;
         if (session == null || !live(session)) return false;
-        session.catchUpRequested = true;
+        session.catchUpRequested.set(true);
         return true;
+    }
+
+    static boolean isCatchUpPending() {
+        Session session = active;
+        return session != null && live(session) && session.catchUpRequested.get();
+    }
+
+    static boolean cancelCatchUp() {
+        Session session = active;
+        return session != null && session.catchUpRequested.getAndSet(false);
     }
 
     public static Object lockFor(WorldEngine engine, int x, int z) {
@@ -368,10 +394,9 @@ public final class VoxySync {
         var rate = AtlasSettings.current().voxyRate();
         if (session.networkAfter > now || !live(session)) return;
         flushObservations(session, false);
-        boolean catchUp = session.catchUpRequested;
+        boolean catchUp = session.catchUpRequested.getAndSet(false);
         if (session.rate != rate || catchUp) {
             session.rate = rate;
-            session.catchUpRequested = false;
             session.downloadAfter = session.nextLegacy = 0;
             if (catchUp) {
                 session.directory.rescan();
@@ -385,6 +410,7 @@ public final class VoxySync {
                 if (session.legacy != null) session.legacy.resetTiming();
             }
         }
+        finishCoverage(session, now);
         finishUpload(session, now);
         if (session.archiveAfter <= now) {
             session.archiveAfter = now + rate.delay(100);
@@ -423,7 +449,7 @@ public final class VoxySync {
             }
         } catch (IOException ex) {
             LOG.debug("Voxy relay request failed", ex);
-            session.networkAfter = now + TimeUnit.SECONDS.toNanos(8);
+            session.downloadAfter = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
         }
     }
 
@@ -486,7 +512,7 @@ public final class VoxySync {
             diagnosticSection(marks, receiving, row.chunk(), MapDiagnostics.State.WORK);
         }
         var snapshot = new MapDiagnostics.VoxyView(area, marks.finish(), true, session.lastContact,
-                session.archiveComplete ? 0 : !session.listedArchives ? -1 : session.archiveKeys.size() - session.archiveIndex, checking);
+                session.archiveComplete ? 0 : !session.listedArchives ? -1 : session.archiveKeys.size() - session.archiveChecked, checking);
         if (live(session)) MapDiagnostics.publish(snapshot);
     }
 
@@ -612,7 +638,8 @@ public final class VoxySync {
             session.recheckAt = 0;
             session.archiveComplete = session.listedArchives = false;
             session.archiveKeys.clear();
-            session.archiveIndex = session.archiveChild = 0;
+            session.archiveRanges.clear();
+            session.archiveChecked = 0;
         }
         if (!session.listedArchives) {
             session.listedArchives = true;
@@ -630,30 +657,47 @@ public final class VoxySync {
             }
             Bucket center = session.center;
             session.archiveKeys.unstableSort((long left, long right) -> compareArchive(left, right, center));
+            for (int start = 0; start < session.archiveKeys.size();) {
+                Bucket bucket = archiveBucket(session.archiveKeys.getLong(start));
+                int end = start + 1;
+                while (end < session.archiveKeys.size() && bucket.equals(archiveBucket(session.archiveKeys.getLong(end)))) end++;
+                session.archiveRanges.addLast(new ArchiveRange(bucket, start, end));
+                start = end;
+            }
             LOG.info("Checking {} stored Voxy sections for missing uploads", session.archiveKeys.size());
         }
         var presence = session.verifyPresence;
         presence.clear();
         long deadline = System.nanoTime() + ARCHIVE_BUDGET;
-        for (int i = 0; i < 2048 && session.archiveIndex < session.archiveKeys.size() && live(session)
+        int remaining = session.archiveRanges.size();
+        for (int i = 0; i < 2048 && remaining > 0 && live(session)
                 && session.archivedReady.size() < session.rate.uploadBatch * 2 && System.nanoTime() < deadline; i++) {
-            long key = session.archiveKeys.getLong(session.archiveIndex);
-            int child = session.archiveChild;
+            ArchiveRange range = session.archiveRanges.getFirst();
+            var coverage = archiveCoverage(session, range.bucket, now);
+            if (coverage == null) {
+                session.archiveRanges.addLast(session.archiveRanges.removeFirst());
+                remaining--;
+                continue;
+            }
+            long key = session.archiveKeys.getLong(range.index);
+            int child = range.child;
             Section section = new Section(WorldEngine.getX(key) * 2 + (child & 1),
                     WorldEngine.getY(key) * 2 + (child >> 2), WorldEngine.getZ(key) * 2 + ((child >> 1) & 1));
-            var coverage = archiveCoverage(session, section.bucket(), now);
-            if (coverage == null) return;
             long observed = Math.max(0, session.observations.get(section.key()));
             if (needsUpload(session, coverage, section, observed) && localTerrainPresent(session, section, presence)) {
                 long[] voxels = stored(session, section, true);
                 if (voxels != null) session.archivedReady.add(new Sample(section, voxels, true, observed));
             }
-            if (++session.archiveChild == 8) {
-                session.archiveChild = 0;
-                session.archiveIndex++;
+            if (++range.child == 8) {
+                range.child = 0;
+                session.archiveChecked++;
+                if (++range.index == range.end) {
+                    session.archiveRanges.removeFirst();
+                    remaining--;
+                }
             }
         }
-        session.archiveComplete = session.archiveIndex >= session.archiveKeys.size();
+        session.archiveComplete = session.archiveRanges.isEmpty();
         if (session.archiveComplete) LOG.info("Finished checking the stored Voxy archive");
     }
 
@@ -672,25 +716,32 @@ public final class VoxySync {
         return previous < 0 || observed > previous && inventory.now() - inventory.published(chunk) >= inventory.refreshAge();
     }
 
-    private static Relay.VoxyInventory archiveCoverage(Session session, Bucket bucket, long now) {
+    private static void finishCoverage(Session session, long now) {
         var cache = session.directory.archiveCoverage;
-        Coverage current = cache.get(bucket);
-        if (current != null && now < current.expires()) return current.inventory();
-        CoverageRequest pending = session.coverageRequest;
-        if (pending != null) {
-            if (!pending.request().isDone()) return null;
-            session.coverageRequest = null;
+        var pending = session.coverageRequests.entrySet().iterator();
+        while (pending.hasNext()) {
+            var entry = pending.next();
+            Bucket bucket = entry.getKey();
+            var request = entry.getValue();
+            if (!request.isDone()) continue;
+            pending.remove();
             try {
-                cache.put(pending.bucket(), new Coverage(pending.request().join(), now + TimeUnit.MINUTES.toNanos(5)));
+                cache.put(bucket, new Coverage(request.join(), now + TimeUnit.MINUTES.toNanos(5)));
                 session.lastContact = now;
             } catch (CompletionException ex) {
                 LOG.debug("Could not check server's Voxy archive coverage", ex.getCause());
-                cache.put(pending.bucket(), new Coverage(null, now + TimeUnit.SECONDS.toNanos(8)));
+                cache.put(bucket, new Coverage(null, now + TimeUnit.SECONDS.toNanos(8)));
             }
             if (cache.size() > 48) cache.pollFirstEntry();
-            if (pending.bucket().equals(bucket)) return cache.get(bucket).inventory();
         }
-        session.coverageRequest = new CoverageRequest(bucket, CompletableFuture.supplyAsync(() -> {
+    }
+
+    private static Relay.VoxyInventory archiveCoverage(Session session, Bucket bucket, long now) {
+        Coverage current = session.directory.archiveCoverage.get(bucket);
+        if (current != null && now < current.expires()) return current.inventory();
+        if (session.coverageRequests.size() >= COVERAGE_CONCURRENCY
+                || session.coverageRequests.containsKey(bucket)) return null;
+        session.coverageRequests.put(bucket, CompletableFuture.supplyAsync(() -> {
             if (!live(session)) throw new CompletionException(new IOException("Voxy sharing paused"));
             try {
                 return relay.voxyInventory(session.scope(bucket));
@@ -700,13 +751,17 @@ public final class VoxySync {
                 Thread.currentThread().interrupt();
                 throw new CompletionException(ex);
             }
-        }, UPLOAD_IO));
+        }, COVERAGE_IO));
         return null;
     }
 
     private static int archiveDistance(long section, Bucket center) {
         return Math.max(Math.abs((WorldEngine.getX(section) >> 4) - center.x()),
                 Math.abs((WorldEngine.getZ(section) >> 4) - center.z()));
+    }
+
+    private static Bucket archiveBucket(long section) {
+        return new Bucket(WorldEngine.getX(section) >> 4, WorldEngine.getZ(section) >> 4);
     }
 
     private static int compareArchive(long left, long right, Bucket center) {
