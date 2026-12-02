@@ -43,6 +43,7 @@ public final class AtlasClient implements ClientModInitializer {
             client.gui.setScreen(new AtlasSettingsScreen(client.gui.screen()));
         });
         if (AtlasIntegrations.WORLD_MAP) MapSync.install();
+        AtlasPlayers.install();
         if (AtlasIntegrations.VOXY) {
             if (AtlasIntegrations.WORLD_MAP) VoxySync.install(MapSync::legacyVoxyWorld);
             else VoxySync.install(client -> null);
