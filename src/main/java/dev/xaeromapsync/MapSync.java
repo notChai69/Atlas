@@ -869,6 +869,7 @@ public final class MapSync {
                     tile.setWrittenOnce(true);
                     tile.setLoaded(true);
                     group.setChanged(true);
+                    markForRebuild(region, group, groupX, groupZ);
                     if (group.includeInSave()) group.setHasHadTerrain();
                     if (created) processor.getMapRegionHighlightsPreparer().prepare(region, groupX, groupZ, false);
                     region.setBeingWritten(true);
@@ -899,6 +900,22 @@ public final class MapSync {
             }
         }
         return true;
+    }
+
+    /**
+     * Xaero rebuilds a tile group's texture from "changed" only in its writer, which runs around the player.
+     * Imported chunks are usually far away, so ask the texture pass to rebuild them (and the neighbours whose
+     * edge shading depends on them); this bumps the leaf texture version, which also refreshes the zoomed-out view.
+     */
+    private static void markForRebuild(MapRegion region, MapTileChunk group, int groupX, int groupZ) {
+        group.setToUpdateBuffers(true);
+        for (int dx = 0; dx <= 1; dx++) {
+            for (int dz = 0; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0 || groupX + dx > 7 || groupZ + dz > 7) continue;
+                MapTileChunk neighbour = region.getChunk(groupX + dx, groupZ + dz);
+                if (neighbour != null && neighbour.getLoadState() == LOADED) neighbour.setToUpdateBuffers(true);
+            }
+        }
     }
 
     private static void flushRegions(Scope scope, MapProcessor processor, long now) {
